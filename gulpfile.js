@@ -2,14 +2,12 @@
  * SPDX-License-Identifier: MIT */
 
 const gulp = require("gulp")
-const gulpIf = require("gulp-if")
 const path = require("path")
 const cp = require("child_process")
 const fs = require("fs-extra")
 const minimist = require("minimist")
 const log = require("fancy-log")
-const eslint = require("gulp-eslint")
-const jeditor = require("gulp-json-editor")
+const { ESLint } = require("eslint")
 
 const rootPath = __dirname
 const nodeModulesPathPrefix = path.resolve("./node_modules")
@@ -47,6 +45,8 @@ gulp.task("generate-proto", done => {
         "static-module",
         "-w",
         "commonjs",
+        "-p",
+        path.join(root, "protocol", "src"),
         "-o",
         path.resolve(protoPath, "index.js"),
         path.join(root, "protocol", "src", "**", "*.proto")
@@ -114,13 +114,28 @@ gulp.task("watch", done => {
     done()
 })
 
-gulp.task("lint", () => {
-    return gulp
-        .src(["**/src/**/*.ts", "!node_modules/**"], { cwd: rootPath })
-        .pipe(eslint({ fix: !!cmdLineOptions.fix }))
-        .pipe(eslint.format())
-        .pipe(gulpIf(file => file.eslint && file.eslint.fixed, gulp.dest("./")))
-        .pipe(eslint.failAfterError())
+gulp.task("lint", async () => {
+    const eslint = new ESLint({
+        cwd: rootPath,
+        fix: !!cmdLineOptions.fix
+    })
+
+    const patterns = projects.map(project => `${project}/src/**/*.ts`)
+    const results = await eslint.lintFiles(patterns)
+
+    if (cmdLineOptions.fix) {
+        await ESLint.outputFixes(results)
+    }
+
+    const formatter = await eslint.loadFormatter("stylish")
+    const output = formatter.format(results)
+    if (output) {
+        console.log(output)
+    }
+
+    if (results.some(result => result.errorCount > 0)) {
+        throw new Error("ESLint failed with errors")
+    }
 })
 
 gulp.task(
@@ -152,15 +167,13 @@ gulp.task(
         "lint",
         "test",
         () => gulp.src("package.json", { base: rootPath }).pipe(gulp.dest("./extension/dist", { overwrite: true })),
-        () =>
-            gulp
-                .src("package.json")
-                .pipe(
-                    jeditor({
-                        main: "./extension/dist/extension"
-                    })
-                )
-                .pipe(gulp.dest("./")),
+        done => {
+            const pkgPath = path.join(rootPath, "package.json")
+            const pkg = fs.readJsonSync(pkgPath)
+            pkg.main = "./extension/dist/extension"
+            fs.writeJsonSync(pkgPath, pkg, { spaces: 2 })
+            done()
+        },
         () => {
             exec(
                 vsce,

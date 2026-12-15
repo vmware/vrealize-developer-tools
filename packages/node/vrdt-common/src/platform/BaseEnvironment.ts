@@ -6,7 +6,6 @@
 import * as path from "path"
 
 import * as fs from "fs-extra"
-import * as glob from "glob"
 
 import { default as Logger } from "../logger"
 import { BaseConfiguration } from "./BaseConfiguration"
@@ -111,13 +110,25 @@ export abstract class BaseEnvironment {
 
     resolvePluginHintFiles(): string[] {
         const workingDir = path.join(this.getGlobalHintsDir(), this.getHostname(), "plugins")
-        return glob.sync("./*.pb", { cwd: workingDir, absolute: true })
+        return this.resolvePbFiles(workingDir)
     }
 
     resolveDependenciesHintFiles(workspaceFolder: WorkspaceFolder): string[] {
         const dependenciesHintsDir = path.join(this.getLocalHintsDir(workspaceFolder), "dependencies")
-        const dependenciesHintFiles = glob.sync("./*.pb", { cwd: dependenciesHintsDir, absolute: true })
-        return dependenciesHintFiles
+        return this.resolvePbFiles(dependenciesHintsDir)
+    }
+
+    private resolvePbFiles(dir: string): string[] {
+        if (!fs.existsSync(dir)) {
+            return []
+        }
+
+        return fs
+            .readdirSync(dir)
+            .filter(file => !file.startsWith(".") && file.endsWith(".pb"))
+            .map(file => path.join(dir, file))
+            .filter(filePath => fs.statSync(filePath).isFile())
+            .sort()
     }
 
     private createAndResolveDir(...paths: string[]): string {
